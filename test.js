@@ -31,3 +31,26 @@ if (!only || only === 'reset') {
   const v = go({}, c), db = m => 20 * Math.log10(v / go(m, hush)), got = [db({ noise: 0.5 }), db({ tone: 0.35 }), db({ tone: 1 })];
   assert(got[0] > 8 && got[1] > 10 && got[2] > 5, 'voice too quiet: ' + got.map(x => x.toFixed(1))); console.log('ok voice above background, tones, full tones:', got.map(x => x.toFixed(1)).join(', '), 'dB');
 }
+// known answers, worked out by hand with every recording taken as 10 s long
+if (!only || only === 'reset') {
+  const ten = Object.fromEntries(Object.keys(secs).map(k => [k, 10])), when = p => p.cues.map(c => [c.name, c.t]);
+  let p = P.build('reset', 5, 'heart', 'wake', ten);
+  assert.deepEqual(when(p), [['heart-open', 5], ['heart-breathe', 19], ['heart-settle', 91], ['heart-anchor', 107], ['heart-return', 275]]);
+  assert.deepEqual([p.breath.from, p.breath.to, p.fadeOut], [32, 88, 8]); assert.deepEqual(p.beats, [[0, 10], [32, 10], [74.5, 6], [118, 6], [250, 6], [285, 12]]);
+  assert.deepEqual(p.stages, [[0, 'Arriving'], [19, 'Breathing'], [91, 'Settling'], [107, 'Resting'], [250, 'Returning']]);
+  p = P.build('open', 15, 'heart', 'sleep', ten);
+  assert.deepEqual(when(p), [['heart-open', 5], ['heart-breathe', 25], ['heart-settle', 153], ['heart-anchor', 188], ['heart-widen', 467]]); // 198 + 40% of the way to 870
+  assert.deepEqual(p.beats, [[0, 10], [38, 10], [118, 6], [199, 4.5], [870, 4.5], [900, 4.5]]); assert.equal(p.layer, true); assert.deepEqual(p.stages.slice(3), [[188, 'Resting'], [467, 'Opening'], [870, 'Fading out']]);
+  p = P.build('deep', 25, 'gentle', 'wake', ten); assert.equal(p.layer, false); assert.deepEqual(p.beats.slice(-3), [[199, 3.5], [1320, 3.5], [1485, 12]]);
+  assert.equal(P.build('still', 25, 'heart', 'wake', ten).cues.some(c => c.name === 'heart-widen'), false); console.log('ok known timings');
+}
+// offline copy: a page that arrives but cannot be stored must still be shown
+if (!only || only === 'reset') (async () => {
+  const on = {}, page = { ok: true, clone: () => page }, self = { registration: { scope: 'https://x/' }, addEventListener: (k, f) => { on[k] = f; } }, store = put => ({ open: async () => ({ put, match: async () => 'kept' }) });
+  const ask = async (put, fetch) => { require('vm').runInNewContext(require('fs').readFileSync('sw.js', 'utf8'), { self, caches: store(put), fetch, setTimeout, Request: class {}, Promise, Error }); let got; on.fetch({ request: { method: 'GET', url: 'https://x/' }, respondWith: p => { got = p; }, waitUntil: () => {} }); return got; };
+  assert.equal(await ask(async () => { throw new Error('full'); }, async () => page), page, 'full storage hides the new page'); assert.equal(await ask(async () => {}, async () => page), page); assert.equal(await ask(async () => {}, async () => { throw new Error('offline'); }), 'kept'); assert.equal(await ask(async () => {}, async () => ({ ok: false })), 'kept'); 
+  // pages are kept under one address, and a sign-in page from public Wi-Fi never replaces the app
+  const put = [], nav = async body => { put.length = 0; const r = { ok: true, text: async () => body, clone: () => r }; require('vm').runInNewContext(require('fs').readFileSync('sw.js', 'utf8'), { self, caches: store(async k => { put.push(k); }), fetch: async () => r, setTimeout, Request: class {}, Promise, Error }); let got; on.fetch({ request: { method: 'GET', mode: 'navigate', url: 'https://x/?a=1' }, respondWith: p => { got = p; }, waitUntil: () => {} }); got = await got; return [got === 'kept' ? 'kept' : 'new', ...put]; };
+  assert.deepEqual(await nav('<title>Stillness</title>'), ['new', './']); assert.deepEqual(await nav('<title>Wi-Fi login</title>'), ['kept']);
+  require('vm').runInNewContext(require('fs').readFileSync('sw.js', 'utf8'), { self, caches: { open: async () => { throw new Error('blocked'); } }, fetch: async () => page, setTimeout, Request: class {}, Promise, Error }); let got; on.fetch({ request: { method: 'GET', url: 'https://x/' }, respondWith: p => { got = p; }, waitUntil: () => {} }); assert.equal(await got, page, 'no storage breaks the page'); console.log('ok offline copy'); process.exit(0);
+})().catch(e => { console.log('FAIL', e.message); process.exit(1); });

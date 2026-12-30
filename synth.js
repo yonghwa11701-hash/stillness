@@ -98,7 +98,7 @@
     const tone = plan.beats ? mix.tone * 0.22 : 0, { rate, channels } = format(plan.duration, tone > 0);
     const total = Math.round(plan.duration * rate), parts = [header(total * channels * 2, rate, channels)];
     const TAU = Math.PI * 2, block = rate * 10, b = plan.breath;
-    let seed = 20261230; // fixed, so changing the mix mid-session keeps the same underlying sound
+    let seed = 20261230; // fixed, so a changed mix keeps the same background pattern (unless the sample rate changes too)
     const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 2147483648 - 1; };
     const lp = hz => 1 - Math.exp(-TAU * hz / rate), kDuck = lp(1);
     const name = beds[mix.sound] ? mix.sound : 'sea', bed = beds[name](rate, rnd, lp), o = [0, 0];

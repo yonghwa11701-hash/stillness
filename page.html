@@ -14,6 +14,7 @@
 <style>
 :root{--bg:#1b1c1e;--panel:#26282b;--ink:#dcd8cf;--soft:#a3a29c;--line:#7b7d7c;--warm:#c9a26d;--on:#1f1a12;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
+.unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 html{background:var(--bg)}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Optima,Candara,"Gill Sans",system-ui,sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:460px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom))}
@@ -25,7 +26,7 @@ button,input,select{font:inherit;color:inherit}
 button{background:none;border:0;min-height:44px;cursor:pointer;touch-action:manipulation}
 :focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 #dim{padding:0 14px;border:1px solid var(--line);border-radius:22px}
-.ring{position:relative;width:240px;height:240px;margin:22px auto 6px;display:grid;place-items:center;text-align:center}
+.ring{position:relative;width:min(240px,100%);aspect-ratio:1;margin:22px auto 6px;display:grid;place-items:center;text-align:center}
 .ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
 .ring circle{fill:none;stroke-width:3;stroke:#3a3d40}.ring #done{stroke:var(--warm);stroke-linecap:round}
 #disc{position:absolute;width:104px;height:104px;border-radius:50%;background:#34383a}
@@ -43,8 +44,8 @@ button{background:none;border:0;min-height:44px;cursor:pointer;touch-action:mani
 #cards strong{display:block;font-size:20px;font-weight:500;line-height:1.3}
 #cards [aria-pressed=true]{color:var(--ink)}#cards [aria-pressed=true] strong{color:var(--warm)}
 .row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 14px;min-height:58px;padding:6px 0;border-bottom:1px solid #3a3d40}
-.seg{display:flex;background:var(--panel);border-radius:12px;padding:3px}
-.seg button{min-height:40px;padding:0 12px;border-radius:9px;font-size:16px}
+.seg{display:flex;flex-wrap:wrap;background:var(--panel);border-radius:12px;padding:3px}
+.seg button{min-height:44px;padding:0 12px;border-radius:9px;font-size:16px}
 .seg [aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
 input[type=range]{flex:0 0 52%;height:44px;accent-color:var(--warm)}
 input[type=checkbox]{width:26px;height:26px;accent-color:var(--warm)}
@@ -65,6 +66,7 @@ dl{display:grid;grid-template-columns:auto auto;gap:4px 16px;margin:0 0 14px;fon
     <p id="caption"></p>
     <div class="actions"><button id="play" disabled>Getting ready…</button><button id="stop" hidden>End</button></div>
     <p id="error" role="alert" hidden></p>
+    <p id="said" role="status" class="unseen"></p>
   </section>
   <section id="choices" aria-label="Session">
     <div id="cards"></div>
@@ -85,7 +87,7 @@ dl{display:grid;grid-template-columns:auto auto;gap:4px 16px;margin:0 0 14px;fon
   <div class="about">
     <p>Use stereo headphones for the tones. If moving around helps, move. You can stop at any time.</p>
     <p>This is a quiet practice, not a treatment for ADHD, anxiety or depression, so keep any care you already have. Studies of these tones are mixed, and in one large home study they made reasoning worse, so use this before or after studying, not during.</p>
-    <p>The words are inspired by the teachings of M. R. Bawa Muhaiyaddeen. They are not quotations from him.</p>
+    <p>The words are inspired by the teachings of M. R. Bawa Muhaiyaddeen. They are not quotations from him, and still need checking by someone who knows his practice.</p>
     <p>Don’t use while driving. If you have epilepsy or a breathing condition, ask a doctor first, and never strain to hold your breath.</p>
   </div>
 </main>

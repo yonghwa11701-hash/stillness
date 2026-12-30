@@ -12,7 +12,7 @@ const prefs = {
 const save = () => { try { localStorage.setItem('stillness', JSON.stringify(prefs)); } catch {} }; // some file viewers have no storage
 if (navigator.audioSession) try { navigator.audioSession.type = 'playback'; } catch {} // play with the ringer switch off
 
-let plan, state = 'idle', want = false, ready = false, swapping = false, job = 0, worker = null, timer = 0, url = '', position = 0, frames = 0, finished = false;
+let plan, state = 'idle', want = false, ready = false, swapping = false, job = 0, session = 0, worker = null, timer = 0, url = '', made = '', failed = false, busy = Promise.resolve(), position = 0, frames = 0, finished = false;
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), minutes = () => { const l = SESSIONS[prefs.key].lengths; return l.includes(prefs.minutes) ? prefs.minutes : l[0]; };
 const clock = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
@@ -22,61 +22,104 @@ function clip(name) {
   return decoded[name] ||= new Promise((ok, no) => {
     const s = atob(VOICE[name].mp3), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
     const C = window.OfflineAudioContext || window.webkitOfflineAudioContext; new C(1, 1, Synth.CLIP_RATE).decodeAudioData(b.buffer, a => ok(a.getChannelData(0)), no);
-  });
+  }).catch(e => { delete decoded[name]; throw e; }); // so that it can be tried again
 }
 const workerUrl = URL.createObjectURL(new Blob([$('synth').textContent], { type: 'text/javascript' }));
 function make(work) {
   return new Promise((ok, no) => {
     const here = () => setTimeout(() => { try { ok(new Blob(Synth.render(work.plan, work.mix, work.clips), { type: 'audio/wav' })); } catch (e) { no(e); } }, 50);
-    try { worker = new Worker(workerUrl); } catch { here(); return; } // a viewer without workers pauses briefly instead
-    const w = worker; w.onmessage = e => { w.terminate(); ok(e.data.blob); }; w.onerror = e => { e.preventDefault(); w.terminate(); here(); };
+    let w; try { w = worker = new Worker(workerUrl); } catch { here(); return; } // a viewer without workers pauses briefly instead
+    const done = () => { w.terminate(); if (worker === w) worker = null; };
+    w.onmessage = e => { done(); ok(e.data.blob); }; w.onerror = e => { e.preventDefault(); done(); here(); };
     w.postMessage(work);
   });
 }
-async function prepare() {
-  const mine = ++job; clearTimeout(timer); if (worker) { worker.terminate(); worker = null; }
+const settings = () => JSON.stringify([prefs.key, minutes(), prefs.words, prefs.ending, prefs.sound, prefs.tone, prefs.noise, prefs.voice, prefs.chord, prefs.drift]);
+function cancel() { job++; clearTimeout(timer); timer = 0; if (worker) { worker.terminate(); worker = null; } }
+async function prepare() { // make a track from the current settings; a newer request replaces one still being made
+  cancel(); const mine = job, wanted = settings();
   if (state === 'idle') { ready = false; plan = build(prefs.key, minutes(), prefs.words, prefs.ending, LENGTHS); }
-  $('error').hidden = true; draw();
+  failed = false; $('error').hidden = true; draw();
   try {
     const clips = await Promise.all(plan.cues.map(c => clip(c.name))); if (mine !== job) return;
     const blob = await make({ plan, clips, mix: { tone: prefs.tone / 100, noise: prefs.noise / 100, voice: prefs.voice / 100, sound: prefs.sound, chord: prefs.chord, drift: prefs.drift } });
-    if (mine === job) await load(blob, mine);
-  } catch { if (mine === job) { $('error').textContent = state === 'idle' ? 'The sound could not be made. Close other apps, or try a shorter session.' : 'That change could not be made, so the sound stays as it was.'; $('error').hidden = false; } }
+    await busy; if (mine !== job) return; // never interrupt a track that is being put in place
+    const loading = load(blob, wanted); busy = loading.catch(() => {}); await loading;
+  } catch {
+    if (mine !== job) return;
+    failed = state === 'idle';
+    $('error').textContent = state === 'idle' ? 'The sound could not be made. Close other apps, or try a shorter session.' : 'That change could not be made, so the sound stays as it was.'; $('error').hidden = false; draw();
+  }
 }
-async function load(blob, mine) { // put the new track in place, at the same position
-  const old = url; swapping = true; url = URL.createObjectURL(blob);
-  const loaded = new Promise((ok, no) => { audio.onloadedmetadata = ok; audio.onerror = () => no(new Error('sound')); });
-  audio.src = url; if (old) URL.revokeObjectURL(old);
-  try { await loaded; } catch (e) { if (mine === job) { swapping = false; end(false); } throw e; }
-  if (mine !== job) return;
-  if (state !== 'idle' && position) audio.currentTime = position;
-  if (want) { try { await Promise.race([audio.play(), new Promise(r => setTimeout(r, 3000))]); } catch { if (mine === job) want = false; } if (mine !== job) return; }
-  swapping = false; ready = true;
-  if (state !== 'idle') { state = want ? 'playing' : 'paused'; if (!want) audio.pause(); }
+let giveUp = () => {}; // ends the wait for a track when the session it belongs to has ended
+const open = src => new Promise((ok, no) => { giveUp = () => no(new Error('ended')); audio.onloadedmetadata = ok; audio.onerror = () => no(new Error('sound')); audio.src = src; });
+async function load(blob, wanted) { // put the new track in place, at the same position
+  const mine = session, old = url, next = URL.createObjectURL(blob); let fault = null;
+  swapping = true;
+  try { await open(next); url = next; made = wanted; if (old) URL.revokeObjectURL(old); }
+  catch (e) {
+    fault = e; URL.revokeObjectURL(next);
+    if (mine === session && old) { try { await open(old); } catch { if (mine === session) { url = made = ''; } } } else if (mine === session) url = made = '';
+  }
+  if (mine !== session) return;
+  if (!url) { swapping = false; state = 'idle'; want = false; position = 0; draw(); throw fault; }
+  audio.onerror = lost;
+  if (state !== 'idle') { if (position) audio.currentTime = position; if (want && position < plan.duration - 0.25) await start(mine); }
+  if (mine !== session) return;
+  settle(); if (fault) throw fault;
+}
+async function lost() { // the phone dropped the track: load the same one again and carry on
+  if (state === 'idle') { made = ''; prepare(); return; }
+  if (swapping) return;
+  const now = position; try { const b = await (await fetch(url)).blob(); position = now; if (!swapping && state !== 'idle') { const l = load(b, made); busy = l.catch(() => {}); await l; } }
+  catch { $('error').textContent = 'The sound stopped and could not be restarted. Tap Start to begin again.'; $('error').hidden = false; if (state !== 'idle') end(false); }
+}
+const start = async mine => { try { await Promise.race([audio.play(), new Promise(r => setTimeout(r, 3000))]); } catch { if (mine === session) want = false; } }; // play() may never answer
+function settle() { // act on anything asked for in the meantime
+  swapping = false;
+  if (state === 'idle') { ready = !timer && made === settings(); draw(); return; }
+  if (audio.ended || position >= plan.duration - 0.25) { end(true); return; }
+  state = want ? 'playing' : 'paused'; if (!want) audio.pause(); else if (audio.paused) tryPlay();
   draw(); animate();
 }
-const change = () => { save(); clearTimeout(timer); if (state === 'idle') { ready = false; draw(); } timer = setTimeout(prepare, 350); };
+const change = () => {
+  save();
+  if (state === 'idle') { cancel(); ready = false; plan = build(prefs.key, minutes(), prefs.words, prefs.ending, LENGTHS); draw(); } else clearTimeout(timer);
+  timer = setTimeout(prepare, 350);
+};
 
 // ---- playing
+function tryPlay() { audio.play().catch(() => { if (!swapping && audio.paused && state !== 'idle') { want = false; state = 'paused'; $('error').textContent = 'Tap Resume to start the sound.'; $('error').hidden = false; draw(); } }); }
 function play() {
-  if (!ready && state === 'idle') return;
-  want = true; finished = false; if (state === 'idle') { position = 0; audio.currentTime = 0; scrollTo(0, 0); } state = 'playing'; $('error').hidden = true;
+  if (state === 'idle') { if (!ready) return; position = 0; if (audio.currentTime) audio.currentTime = 0; scrollTo(0, 0); }
+  else if (!swapping && position >= plan.duration - 0.5) { end(true); return; }
+  want = true; finished = false; state = 'playing'; $('error').hidden = true;
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: SESSIONS[prefs.key].name, artist: 'Stillness' });
-  if (!swapping) audio.play().catch(() => { if (!swapping && audio.paused && state !== 'idle') { want = false; state = 'paused'; draw(); } });
+  if (!swapping) tryPlay();
   draw(); animate();
 }
 function pause() { want = false; state = 'paused'; audio.pause(); draw(); }
 function end(done) {
-  state = 'idle'; want = false; finished = done; position = 0; audio.pause();
-  if (worker || swapping || timer) { swapping = false; prepare(); } else if (ready) audio.currentTime = 0;
-  draw(); $('play').focus({ preventScroll: true });
+  session++; giveUp(); swapping = false; state = 'idle'; want = false; finished = done; position = 0; audio.pause();
+  if (made === settings() && audio.src === url && audio.readyState) { cancel(); audio.currentTime = 0; ready = true; } else prepare();
+  draw(); $(ready ? 'play' : 'dim').focus({ preventScroll: true });
 }
-$('play').onclick = () => state === 'playing' ? pause() : play();
+$('play').onclick = () => failed ? prepare() : state === 'playing' ? pause() : play();
 $('stop').onclick = () => end(false);
 audio.onended = () => { if (state === 'playing' && !swapping) end(true); };
-audio.onpause = () => { if (state === 'playing' && !swapping && !audio.ended && audio.paused) { want = false; state = 'paused'; draw(); } }; // lock screen, headphones, calls
-audio.onplay = () => { if (state === 'paused' && !swapping) { want = true; state = 'playing'; draw(); animate(); } };
+// These also fire for the lock screen, headphones and phone calls.
+audio.onpause = () => { if (state === 'playing' && !swapping && !audio.ended && audio.paused) { want = false; state = 'paused'; draw(); } };
+audio.onplay = () => { if (swapping || state === 'playing') return; if (state === 'idle' && !ready) audio.pause(); else play(); };
 audio.ontimeupdate = () => { if (state !== 'idle' && !swapping) { position = audio.currentTime; tick(); } };
+// After switching apps, an iPhone can leave a track "playing" with its clock stopped and send no event
+// (https://bugs.webkit.org/show_bug.cgi?id=323022). Pausing and playing again frees it.
+document.addEventListener('visibilitychange', async () => {
+  const before = audio.currentTime, mine = session; if (document.hidden) return;
+  await new Promise(r => setTimeout(r, 1500));
+  if (mine !== session || state !== 'playing' || swapping || audio.paused || audio.currentTime !== before) return;
+  swapping = true; audio.pause(); const again = start(mine); busy = again; await again;
+  if (mine === session) settle();
+});
 
 // ---- drawing
 function tick() {
@@ -98,15 +141,21 @@ function animate() {
 const press = (k) => document.querySelectorAll(`[data-${k}]`).forEach(b => b.setAttribute('aria-pressed', b.dataset[k] === String(prefs[k])));
 function draw() {
   const idle = state === 'idle'; document.body.classList.toggle('idle', idle);
-  $('choices').hidden = !idle; $('stop').hidden = idle; $('play').disabled = idle && !ready;
-  $('play').textContent = idle ? (ready ? 'Start' : 'Getting ready…') : state === 'playing' ? 'Pause' : 'Resume';
+  $('choices').hidden = !idle; $('stop').hidden = idle; $('play').disabled = idle && !ready && !failed;
+  $('play').textContent = idle ? (ready ? 'Start' : failed ? 'Try again' : 'Getting ready…') : state === 'playing' ? 'Pause' : 'Resume';
   document.querySelectorAll('[data-key]').forEach(b => b.setAttribute('aria-pressed', b.dataset.key === prefs.key));
-  $('lengths').replaceChildren(...SESSIONS[prefs.key].lengths.map(n => { const b = document.createElement('button'); b.textContent = n + ' min'; b.setAttribute('aria-pressed', n === minutes()); b.onclick = () => { prefs.minutes = n; finished = false; change(); $('lengths').querySelector('[aria-pressed=true]').focus({ preventScroll: true }); }; return b; }));
+  const said = idle ? (finished ? 'Finished.' : '') + (ready ? ' Ready to start.' : '') : ''; if ($('said').textContent !== said) $('said').textContent = said;
+  const list = SESSIONS[prefs.key].lengths; // rebuilt only when the choices differ, so that focus stays put
+  if ($('lengths').dataset.list !== String(list)) {
+    $('lengths').dataset.list = String(list);
+    $('lengths').replaceChildren(...list.map(n => { const b = document.createElement('button'); b.textContent = n + ' min'; b.value = n; b.onclick = () => { if (list.length > 1) prefs.minutes = n; finished = false; change(); }; return b; }));
+  }
+  for (const b of $('lengths').children) b.setAttribute('aria-pressed', +b.value === minutes());
   ['ending', 'words', 'sound'].forEach(press); tick();
 }
 for (const [k, s] of Object.entries(SESSIONS)) {
   const b = document.createElement('button'), n = document.createElement('strong'); b.dataset.key = k; n.textContent = s.name; b.append(n, s.blurb);
-  b.onclick = () => { prefs.key = k; prefs.sound = s.sound; finished = false; plan = build(k, minutes(), prefs.words, prefs.ending, LENGTHS); change(); }; $('cards').append(b);
+  b.onclick = () => { prefs.key = k; prefs.sound = s.sound; finished = false; change(); }; $('cards').append(b);
 }
 for (const k of ['ending', 'words', 'sound']) document.querySelectorAll(`[data-${k}]`).forEach(b => { b.onclick = () => { prefs[k] = b.dataset[k]; press(k); change(); }; });
 for (const k of ['tone', 'noise', 'voice']) { $(k).value = prefs[k]; $(k).onchange = e => { prefs[k] = +e.target.value; change(); }; }
