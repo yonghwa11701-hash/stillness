@@ -13,7 +13,9 @@ async function newest(request, page, key) {
 }
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
-  const page = e.request.mode === 'navigate', key = page ? './' : e.request, fresh = newest(e.request, page, key);
+  const page = e.request.mode === 'navigate', path = e.request.url.slice(self.registration.scope.length).split(/[?#]/)[0];
+  if (page && path !== '' && path !== 'index.html') return; // only the app itself is kept
+  const key = page ? './' : e.request, fresh = newest(e.request, page, key);
   const slow = new Promise((_, no) => setTimeout(() => no(new Error('slow')), 5000));
   e.respondWith(Promise.race([fresh, slow]).catch(() => kept(key).then(r => r || fresh)));
   e.waitUntil(fresh.catch(() => {}));
