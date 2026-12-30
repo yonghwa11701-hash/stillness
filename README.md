@@ -1,6 +1,6 @@
 # Stillness
 
-A quiet guided practice with spoken cues, slow breathing and optional headphone tones. Sessions last 5 to 40 minutes. It works offline, has no account and sends nothing anywhere.
+A quiet guided practice with spoken cues, slow breathing and optional headphone tones. Sessions last 5 to 40 minutes. It works offline and has no account or tracking. Your settings stay on your device. GitHub hosts the page and [logs visitors' IP addresses](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) for security.
 
 **Open it:** https://yonghwa11701-hash.github.io/stillness/
 
@@ -9,7 +9,7 @@ On iPhone, open the link in Safari, tap Share, then Add to Home Screen.
 ## Limits
 - It is not a treatment for ADHD, anxiety or depression.
 - Evidence for headphone tones is mixed. In [one large home study](https://doi.org/10.1038/s41598-023-38313-4) they made reasoning worse, so use this before or after studying, not during.
-- The words are inspired by the teachings of M. R. Bawa Muhaiyaddeen. They are not quotations from him, and nobody who teaches his practice has checked them yet.
+- The words are inspired by the teachings of M. R. Bawa Muhaiyaddeen. They are not quotations from him, and still need checking by someone who knows his practice.
 - Playback with the screen locked has not been confirmed on a physical phone.
 
 ## Development
